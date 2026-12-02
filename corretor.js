@@ -809,7 +809,9 @@
       new MutationObserver(reiniciar).observe(modal, { attributes: true, attributeFilter: ["hidden"] });
     }
     // Começa a baixar o dicionário já na primeira abertura do app.
-    setTimeout(() => carregarDicionario(false), 1500);
+    // Com a "Economia de dados" do Android ligada, só baixa quando o Corretor for usado.
+    const poupaDados = !!(navigator.connection && navigator.connection.saveData);
+    if (!poupaDados) setTimeout(() => carregarDicionario(false), 1500);
 
     return { rodar, verificar, fechar };
   }

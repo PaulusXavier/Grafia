@@ -142,6 +142,16 @@ Depois de publicar, o Android atualiza o `manifest.json` do app instalado
 sozinho em até cerca de um dia; para ver *Compartilhar* e os atalhos na hora,
 desinstale e instale de novo o app.
 
+### Melhorias extras para celular Android (`android.css`, `android.js`)
+
+- **Rascunho automático:** se o Android fechar o app em segundo plano com uma nota aberta, ela volta como estava ao reabrir (some ao salvar/descartar).
+- **Fotos da câmera:** botão *Tirar foto* e redução automática (6 MB viram ~200 KB) para caber no limite de anexos.
+- **Nota em tela cheia no celular**, com botão ✕ de 44 px e *Salvar* sempre visível na base (retrato e paisagem).
+- **Compartilhar nota** pela folha do Android (WhatsApp, e-mail…); botão flutuante *Nova nota* não cobre mais a nota aberta.
+- **Tamanho da letra** A−/A+, lembrado no aparelho; vibração leve ao salvar/excluir.
+- **Bateria e dados:** relógio atualiza 1×/s no celular; o dicionário (~5,5 MB) fica em cache próprio (`grafia-dados-v1`) e só baixa uma vez; respeita "Economia de dados".
+- **Armazenamento persistente** pedido ao Android e botão **Instalar** quando o Chrome permitir.
+
 ## Melhorias visuais e de uso
 
 - Cada nota (nos cartões da lista e na janela de edição) tem uma pequena

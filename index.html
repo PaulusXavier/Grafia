@@ -4,7 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Grafia · Bloco de Notas</title>
-<meta name="theme-color" content="#2F4A3E">
+<meta name="theme-color" content="#2F4A3E" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171A18" media="(prefers-color-scheme: dark)">
 <!-- O visual é de papel claro: avisa o navegador para não aplicar "modo escuro
      forçado" (Chrome e Samsung Internet no Android podem inverter as cores). -->
 <meta name="color-scheme" content="light dark">
@@ -35,6 +36,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="tema.css">
+<link rel="stylesheet" href="android.css">
 </head>
 <body>
 
@@ -266,7 +268,7 @@
     <button id="new-note-btn" class="btn btn-primary" aria-keyshortcuts="N">+ Nova nota<span class="btn-atalho" aria-hidden="true">N</span></button>
     <label class="search">
       <span aria-hidden="true">🔍</span>
-      <input type="search" id="search-input" aria-keyshortcuts="/ Control+K" placeholder="Buscar por título ou texto…" aria-label="Buscar nas notas" enterkeyhint="search">
+      <input type="search" id="search-input" aria-keyshortcuts="/ Control+K" placeholder="Buscar por título ou texto…" aria-label="Buscar nas notas" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false">
     </label>
   </div>
 
@@ -356,14 +358,19 @@
       <div class="field">
         <span>Anexos</span>
         <div id="attachments-list" class="attachments-list" hidden></div>
-        <button type="button" id="attach-btn" class="btn-attach">📎 Anexar arquivo</button>
+        <div class="attach-actions">
+          <button type="button" id="camera-btn" class="btn-attach">📷 Tirar foto</button>
+          <button type="button" id="attach-btn" class="btn-attach">📎 Anexar arquivo</button>
+        </div>
         <input type="file" id="attach-input" class="visually-hidden" multiple
                accept="image/*,.pdf,.doc,.docx,.txt,.rtf">
-        <p class="attach-hint">Até 5 arquivos, 500 KB cada (até ~700 KB no total).</p>
+        <input type="file" id="camera-input" class="visually-hidden" accept="image/*" capture="environment">
+        <p class="attach-hint">Até 5 arquivos (até ~700 KB no total). Fotos são reduzidas automaticamente.</p>
       </div>
       <p id="note-form-error" class="auth-error" role="alert" hidden></p>
       <div class="modal-actions">
         <span id="editor-info" class="editor-info" aria-live="off"></span>
+        <button type="button" id="share-note-btn" class="btn btn-secondary">↗ Compartilhar</button>
         <button type="button" id="print-note-btn" class="btn btn-secondary" hidden>🖨️ Imprimir</button>
         <button type="button" id="delete-note-btn" class="btn btn-danger" hidden>Excluir</button>
         <button type="submit" id="note-save-btn" class="btn btn-primary">
@@ -392,6 +399,7 @@
 <script src="corretor.js"></script>
 <script src="relogio.js"></script>
 <script src="login.js"></script>
+<script src="android.js"></script>
 <script src="produtividade.js"></script>
 <script type="module" src="app.js"></script>
 </body>

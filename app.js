@@ -387,6 +387,7 @@ logoutBtn.addEventListener("click", async () => {
     return;
   }
   // Apaga as notas guardadas neste aparelho (importante em aparelho compartilhado).
+  clearAllDrafts();
   try {
     await terminate(db);
     await clearIndexedDbPersistence(db);
@@ -463,8 +464,14 @@ onAuthStateChanged(auth, (user) => {
     appScreen.hidden = false;
     authForm.reset();
     setAuthMode(false);
+    // Rascunho de uma nota que ficou aberta quando o Android fechou o app
+    // (um atalho/Compartilhar recebido agora tem prioridade).
+    pendingDraft = pendingLaunch || pendingNoteId ? null : readDraft(user.uid);
     listenToNotes(user.uid);
     runPendingLaunch();
+    // Pede ao Android para não apagar as notas guardadas no aparelho quando o
+    // armazenamento estiver cheio (protege o uso offline).
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* ok */ }
   } else {
     appScreen.hidden = true;
     authScreen.hidden = false;
@@ -510,6 +517,8 @@ function listenToNotes(uid) {
         if (alvo) { pendingNoteId = null; openModal(alvo); }
         else if (!snapshot.metadata.fromCache) { pendingNoteId = null; showToast("Essa nota não foi encontrada (pode ter sido apagada)."); }
       }
+
+      restoreDraftIfAny(snapshot.metadata.fromCache);
 
       const hadPending = pendingWritesCount > 0;
       pendingWritesCount = snapshot.docs.filter((d) => d.metadata.hasPendingWrites).length;
@@ -649,13 +658,40 @@ function fileToDataUrl(file) {
   });
 }
 
+// data:URL -> Blob. Links "data:" grandes falham ou travam em alguns Chrome/
+// Samsung Internet do Android; um Blob baixa sempre. (fetch(data:) não serve:
+// a CSP do app não libera "data:" em connect-src.)
+function dataUrlToBlob(dataUrl) {
+  const [head, b64 = ""] = String(dataUrl).split(",");
+  const mime = (head.match(/^data:([^;,]+)/) || [])[1] || "application/octet-stream";
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
 function downloadAttachment(att) {
   const link = document.createElement("a");
-  link.href = att.data;
+  let blobUrl = null;
+  try {
+    blobUrl = URL.createObjectURL(dataUrlToBlob(att.data));
+    link.href = blobUrl;
+  } catch (e) {
+    link.href = att.data; // plano B
+  }
   link.download = att.name || "anexo";
   document.body.appendChild(link);
   link.click();
   link.remove();
+  if (blobUrl) setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
+}
+
+/* ---------- Vibração leve (celular) ---------- */
+// Confirma salvar/erro/excluir com um toque curto. Respeita "reduzir movimento".
+function buzz(pattern) {
+  try {
+    if (navigator.vibrate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) navigator.vibrate(pattern);
+  } catch (e) { /* sem vibração: tudo bem */ }
 }
 
 function renderAttachments() {
@@ -713,46 +749,146 @@ function renderAttachments() {
   });
 }
 
-attachBtn.addEventListener("click", () => attachInput.click());
+/* ---------- Fotos da câmera: reduzidas automaticamente ---------- */
+// Uma foto de celular tem 2–6 MB e seria recusada pelo limite de 500 KB por
+// anexo. Imagens grandes são redimensionadas (lado maior 1600 px) e
+// recomprimidas em JPEG até caberem em ~200 KB, ainda legíveis (inclusive
+// fotos de documentos). PDFs e outros arquivos seguem as regras de sempre.
+const PHOTO_MAX_INPUT = 30 * 1024 * 1024; // acima disso nem tenta abrir (memória do celular)
+const PHOTO_SHRINK_ABOVE = 250 * 1024;    // imagens menores que isso ficam como estão
+const PHOTO_TARGET = 200 * 1024;          // tamanho-alvo depois de reduzir
+const PHOTO_MAX_SIDE = 1600;
 
-attachInput.addEventListener("change", async () => {
-  const files = Array.from(attachInput.files || []);
-  attachInput.value = ""; // permite escolher de novo o mesmo arquivo depois de removê-lo
+function isShrinkableImage(file) {
+  if (/^image\/(gif|svg)/i.test(file.type)) return false; // animação/vetor: não recomprimir
+  return /^image\//i.test(file.type) || (!file.type && /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name));
+}
+
+async function loadBitmap(file) {
+  if (window.createImageBitmap) {
+    try { return await createImageBitmap(file, { imageOrientation: "from-image" }); } catch (e) { /* tenta sem opções */ }
+    try { return await createImageBitmap(file); } catch (e) { /* tenta com <img> */ }
+  }
+  const dataUrl = await fileToDataUrl(file);
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("imagem ilegível"));
+    img.src = dataUrl;
+  });
+}
+
+async function shrinkPhoto(file) {
+  const bmp = await loadBitmap(file);
+  const w0 = bmp.width || bmp.naturalWidth;
+  const h0 = bmp.height || bmp.naturalHeight;
+  let scale = Math.min(1, PHOTO_MAX_SIDE / Math.max(w0, h0));
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  let blob = null;
+  for (let pass = 0; pass < 6 && !(blob && blob.size <= PHOTO_TARGET); pass++) {
+    canvas.width = Math.max(1, Math.round(w0 * scale));
+    canvas.height = Math.max(1, Math.round(h0 * scale));
+    ctx.fillStyle = "#fff"; // PNG com transparência não vira fundo preto no JPEG
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    for (const q of [0.82, 0.7, 0.58, 0.46]) {
+      blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", q));
+      if (blob && blob.size <= PHOTO_TARGET) break;
+    }
+    scale *= 0.8;
+  }
+  if (bmp.close) bmp.close();
+  canvas.width = canvas.height = 0; // libera a memória do canvas
+  if (!blob) throw new Error("não foi possível reduzir a foto");
+  return blob;
+}
+
+function showAttachError(msg) {
+  noteFormError.textContent = msg;
+  noteFormError.hidden = false;
+}
+
+async function addFilesAsAttachments(fileList) {
+  const files = Array.from(fileList || []);
   let addedCount = 0;
+  let shrunkAny = false;
 
-  for (const file of files) {
+  for (const original of files) {
     if (currentAttachments.length >= MAX_ATTACHMENTS_COUNT) {
-      noteFormError.textContent = `Cada nota aceita no máximo ${MAX_ATTACHMENTS_COUNT} anexos.`;
-      noteFormError.hidden = false;
+      showAttachError(`Cada nota aceita no máximo ${MAX_ATTACHMENTS_COUNT} anexos.`);
       break;
     }
-    if (file.size > MAX_ATTACHMENT_SIZE) {
-      noteFormError.textContent = `"${file.name}" é maior que ${formatBytes(MAX_ATTACHMENT_SIZE)}. Escolha um arquivo menor.`;
-      noteFormError.hidden = false;
+    let blob = original;
+    let name = original.name || "foto.jpg";
+    let type = original.type || "";
+    let shrunkFrom = 0;
+
+    if (isShrinkableImage(original) && original.size > PHOTO_SHRINK_ABOVE) {
+      if (original.size > PHOTO_MAX_INPUT) {
+        showAttachError(`"${name}" é grande demais (${formatBytes(original.size)}). Escolha outra foto.`);
+        continue;
+      }
+      showToast("Reduzindo a foto…");
+      try {
+        const small = await shrinkPhoto(original);
+        if (small.size < original.size) {
+          shrunkFrom = original.size;
+          blob = small;
+          type = "image/jpeg";
+          name = name.replace(/\.[^.]*$/, "") + ".jpg";
+        }
+      } catch (err) {
+        console.warn("Foto não reduzida:", err); // segue com o original (pode ser recusado abaixo)
+      }
+    }
+
+    if (blob.size > MAX_ATTACHMENT_SIZE) {
+      showAttachError(`"${name}" é maior que ${formatBytes(MAX_ATTACHMENT_SIZE)}. Escolha um arquivo menor.`);
       continue;
     }
-    if (attachmentsTotalSize(currentAttachments) + estimatedEncodedSize(file.size) > MAX_ATTACHMENTS_TOTAL) {
-      noteFormError.textContent = "Os anexos desta nota já somam o máximo permitido. Remova algum para adicionar outro.";
-      noteFormError.hidden = false;
+    if (attachmentsTotalSize(currentAttachments) + estimatedEncodedSize(blob.size) > MAX_ATTACHMENTS_TOTAL) {
+      showAttachError("Os anexos desta nota já somam o máximo permitido. Remova algum para adicionar outro.");
       continue;
     }
     try {
-      const data = await fileToDataUrl(file);
-      currentAttachments.push({ name: file.name, type: file.type || "", size: file.size, data });
+      const data = await fileToDataUrl(blob);
+      currentAttachments.push({ name, type, size: blob.size, data });
       attachmentsDirty = true;
       addedCount += 1;
       noteFormError.hidden = true;
+      if (shrunkFrom) {
+        shrunkAny = true;
+        showToast(`Foto reduzida de ${formatBytes(shrunkFrom)} para ${formatBytes(blob.size)}`);
+      }
     } catch (err) {
       console.error(err);
-      noteFormError.textContent = `Não foi possível ler "${file.name}".`;
-      noteFormError.hidden = false;
+      showAttachError(`Não foi possível ler "${name}".`);
     }
   }
   renderAttachments();
-  if (addedCount > 0) {
-    showToast(addedCount === 1 ? "Anexo adicionado" : `${addedCount} anexos adicionados`);
-  }
+  if (addedCount > 1) showToast(`${addedCount} anexos adicionados`);
+  else if (addedCount === 1 && !shrunkAny) showToast("Anexo adicionado");
+}
+
+attachBtn.addEventListener("click", () => attachInput.click());
+attachInput.addEventListener("change", () => {
+  const files = Array.from(attachInput.files || []);
+  attachInput.value = ""; // permite escolher de novo o mesmo arquivo depois de removê-lo
+  addFilesAsAttachments(files);
 });
+
+// Botão "Tirar foto": abre direto a câmera traseira do Android.
+const cameraBtn = document.getElementById("camera-btn");
+const cameraInput = document.getElementById("camera-input");
+if (cameraBtn && cameraInput) {
+  cameraBtn.addEventListener("click", () => cameraInput.click());
+  cameraInput.addEventListener("change", () => {
+    const files = Array.from(cameraInput.files || []);
+    cameraInput.value = "";
+    addFilesAsAttachments(files);
+  });
+}
 
 /* ---------- Páginas dentro da nota ---------- */
 // A textarea sempre mostra uma página por vez; o texto das outras fica
@@ -937,7 +1073,7 @@ window.addEventListener("popstate", () => {
 });
 
 /* ---------- Modal: criar / editar ---------- */
-function openModal(note = null) {
+function openModal(note = null, opts = {}) {
   editingNoteId = note ? note.id : null;
   modalTitle.textContent = note ? "Editar nota" : "Nova nota";
   noteTitle.value = note ? note.title || "" : "";
@@ -970,13 +1106,105 @@ function openModal(note = null) {
   // virtual subiria na hora e cobriria o texto que a pessoa quer ler. Nota
   // nova continua focando o título para já começar a digitar.
   const isTouch = window.matchMedia("(pointer: coarse)").matches;
-  if (!note || !isTouch) setTimeout(() => noteTitle.focus(), 50);
+  if (!opts.noFocus && (!note || !isTouch)) setTimeout(() => noteTitle.focus(), 50);
 }
 
 let modalSnapshot = "";
 const formState = () => JSON.stringify([noteTitle.value, noteDate.value, currentPages]);
 
+/* ---------- Rascunho automático (o Android fecha apps em segundo plano) ---------- */
+// Trocar de app no meio de uma nota (copiar algo no WhatsApp, atender uma
+// ligação) pode fazer o Android encerrar o Grafia para liberar memória — e o
+// que não foi salvo se perderia. Enquanto a nota está aberta e alterada, uma
+// cópia vai para o armazenamento do aparelho (a cada pausa na digitação e
+// sempre que o app sai de cena). Ao reabrir, a nota volta como estava; o
+// rascunho some ao salvar ou descartar. Anexos não entram (são pesados).
+const DRAFT_PREFIX = "grafia:rascunho:";
+let draftTimer = 0;
+let pendingDraft = null;
+
+function draftKey() { return currentUser ? DRAFT_PREFIX + currentUser.uid : null; }
+
+function saveDraftNow() {
+  clearTimeout(draftTimer);
+  const key = draftKey();
+  if (!key || noteModal.hidden || formState() === modalSnapshot) return;
+  try {
+    localStorage.setItem(key, JSON.stringify({
+      noteId: editingNoteId,
+      title: noteTitle.value,
+      date: noteDate.value,
+      pages: currentPages,
+      page: currentPageIndex,
+      at: Date.now()
+    }));
+  } catch (e) { /* armazenamento cheio ou bloqueado: segue sem rascunho */ }
+}
+function scheduleDraft() {
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(saveDraftNow, 700);
+}
+function clearDraft() {
+  clearTimeout(draftTimer);
+  const key = draftKey();
+  try { if (key) localStorage.removeItem(key); } catch (e) { /* ok */ }
+}
+function clearAllDrafts() {
+  try {
+    Object.keys(localStorage).filter((k) => k.startsWith(DRAFT_PREFIX)).forEach((k) => localStorage.removeItem(k));
+  } catch (e) { /* ok */ }
+}
+function readDraft(uid) {
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT_PREFIX + uid) || "null");
+    return d && Array.isArray(d.pages) ? d : null;
+  } catch (e) { return null; }
+}
+
+// fromCache: o primeiro retorno do Firestore pode vir só do aparelho; se a nota
+// do rascunho ainda não apareceu, espera o retorno do servidor (com internet)
+// em vez de reabri-la como se fosse uma nota nova.
+function restoreDraftIfAny(fromCache) {
+  if (!pendingDraft || !noteModal.hidden) return;
+  const d = pendingDraft;
+  const note = d.noteId ? allNotes.find((n) => n.id === d.noteId) : null;
+  if (d.noteId && !note && fromCache && navigator.onLine) return; // tenta no próximo retorno
+  pendingDraft = null;
+
+  const pages = d.pages.map((p) => String(p ?? ""));
+  if (pages.length === 0) pages.push("");
+  const origPages = note
+    ? (Array.isArray(note.pages) && note.pages.length > 0 ? note.pages : [note.content || ""])
+    : [""];
+  const igual = JSON.stringify([d.title || "", d.date || "", pages]) ===
+    JSON.stringify([note ? note.title || "" : "", note ? note.date || "" : d.date || "", origPages]);
+  const vazio = !note && !(d.title || "").trim() && pages.every((p) => !p.trim());
+  if (igual || vazio) { clearDraft(); return; }
+
+  openModal(note, { noFocus: true });
+  noteTitle.value = d.title || "";
+  if (d.date) noteDate.value = d.date;
+  currentPages = pages;
+  currentPageIndex = Math.min(Math.max(0, d.page | 0), pages.length - 1);
+  loadPageIntoTextarea();
+  updatePageNav();
+  showToast(d.noteId && !note
+    ? "Rascunho recuperado — a nota original não foi achada; ao salvar, ela será criada de novo"
+    : "Rascunho recuperado — revise e salve");
+}
+
+[noteTitle, noteDate, noteContent].forEach((el) => {
+  el.addEventListener("input", scheduleDraft);
+  el.addEventListener("change", scheduleDraft);
+});
+[pagePrevBtn, pageNextBtn, addPageBtn, deletePageBtn].forEach((b) => b.addEventListener("click", scheduleDraft));
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") saveDraftNow();
+});
+window.addEventListener("pagehide", saveDraftNow);
+
 function closeModal() {
+  clearDraft();
   noteModal.hidden = true;
   document.body.classList.remove("modal-open");
   // Se há atualização esperando, o app vai recarregar logo abaixo; não mexe no
@@ -1082,9 +1310,11 @@ noteForm.addEventListener("submit", async (e) => {
         : "Salvo no aparelho — será sincronizado quando a internet voltar"
     );
     closeModal();
+    buzz(15);
     mascotEvent(result === "synced" ? "nota-salva" : "nota-salva-offline");
   } catch (err) {
     console.error(err);
+    buzz([30, 40, 30]);
     mascotEvent("erro");
     noteFormError.textContent = "Não foi possível salvar. Verifique os dados e tente novamente.";
     noteFormError.hidden = false;
@@ -1102,6 +1332,7 @@ deleteBtn.addEventListener("click", async () => {
     const result = await commitWrite(deleteDoc(doc(notesRef, editingNoteId)));
     showToast(result === "synced" ? "Nota excluída" : "Exclusão salva — será sincronizada ao voltar a conexão");
     closeModal();
+    buzz(25);
     mascotEvent("nota-excluida");
   } catch (err) {
     console.error(err);
@@ -1111,6 +1342,37 @@ deleteBtn.addEventListener("click", async () => {
   } finally {
     deleteBtn.disabled = false;
   }
+});
+
+/* ---------- Compartilhar a nota (WhatsApp, e-mail…) ---------- */
+// Abre a folha de compartilhamento do Android; sem ela, copia o texto.
+const shareBtn = document.getElementById("share-note-btn");
+if (shareBtn) {
+  shareBtn.addEventListener("click", async () => {
+    const title = noteTitle.value.trim();
+    const body = currentPages.map((p) => (p || "").trim()).filter(Boolean).join("\n\n");
+    if (!title && !body) { showToast("Escreva algo para compartilhar"); return; }
+    const text = (title ? title + "\n" : "") + (noteDate.value ? formatDate(noteDate.value) + "\n\n" : "") + body;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: title || "Nota", text });
+        return;
+      }
+    } catch (err) {
+      if (err && err.name === "AbortError") return; // a pessoa só fechou a folha
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast("Texto da nota copiado");
+    } catch (err) {
+      showToast("Não foi possível compartilhar agora");
+    }
+  });
+}
+
+// Enter na busca: recolhe o teclado para ver a lista inteira.
+searchInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); searchInput.blur(); }
 });
 
 /* ---------- Impressão ---------- */

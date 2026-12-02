@@ -1,0 +1,133 @@
+/* Grafia · ajustes para celular Android (carrega por último; só complementa).
+   Computador e tablet (≥ 700px) ficam como estavam. */
+
+/* ================= CAMADAS ================= */
+/* A nota (modal) passa por cima do topo fixo, da busca e do botão flutuante;
+   avisos rápidos ficam acima da nota. */
+.modal-backdrop { z-index: 25; }
+.toast { z-index: 45; }
+
+/* ================= TODAS AS TELAS DE TOQUE ================= */
+:root { --fonte-nota: 1.1rem; }
+#note-content { font-size: var(--fonte-nota) !important; }
+
+/* Cartões longe da tela não são desenhados: lista grande rola mais leve em
+   celular de entrada. */
+.note-card { content-visibility: auto; contain-intrinsic-size: auto 118px; }
+
+/* Anexos: "Tirar foto" e "Anexar arquivo" lado a lado. */
+.attach-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.attach-actions .btn-attach { flex: 1 1 140px; }
+
+/* Faixa de "Instalar app" (criada por android.js). */
+.btn-instalar { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; font: inherit; font-size: .85rem;
+  font-weight: 600; color: var(--sage-dark); background: var(--sage-tint); border: 1px solid var(--rule); border-radius: 999px; cursor: pointer; }
+.btn-instalar[hidden] { display: none; }
+
+/* Controle de tamanho da letra da nota (A− / A+). */
+.fonte-ctl { display: inline-flex; gap: 4px; margin-left: 8px; }
+.fonte-ctl button { min-width: 36px; min-height: 28px; padding: 0 8px; font: inherit; font-size: .8rem; font-weight: 700; color: var(--sage-dark);
+  background: var(--sage-tint); border: 0; border-radius: 8px; cursor: pointer; touch-action: manipulation; }
+@media (pointer: coarse) { .fonte-ctl button { min-width: 44px; min-height: 36px; } }
+.content-label-row > span:first-child { display: inline-flex; align-items: center; }
+body.kb-open .fonte-ctl { display: none; }
+@media print { .fonte-ctl, .btn-instalar, .attach-actions { display: none !important; } }
+
+/* ================= CELULAR (até 699px) ================= */
+@media (max-width: 699px), (orientation: landscape) and (max-height: 500px) {
+
+  /* --- Botão "+ Nova nota" flutuante: respeita os cantos/gestos do Android e
+         some quando há nota aberta ou teclado na tela (antes ficava por cima). --- */
+  .toolbar .btn-primary {
+    right: calc(16px + env(safe-area-inset-right, 0px));
+    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  }
+  body.modal-open .toolbar .btn-primary,
+  body.kb-open .toolbar .btn-primary { display: none; }
+
+  /* --- Cartão do relógio mais compacto: sobra mais tela para as notas. --- */
+  .relogio-card { margin: 0 0 10px; padding: 8px 12px; gap: 12px; }
+  .relogio-app { width: 82px; }
+  .relogio-hora { font-size: 1.7rem; }
+  .relogio-data { margin-top: 4px; font-size: .84rem; }
+
+  /* --- A nota ocupa a tela toda (como um app nativo), sem a "janela" flutuante. --- */
+  .modal-backdrop { padding: 0; align-items: stretch; background: var(--paper); backdrop-filter: none; }
+  .modal, .modal-backdrop.is-fullscreen .modal {
+    max-width: none; width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; box-shadow: none;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) 0 calc(16px + env(safe-area-inset-left, 0px));
+    animation: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .modal-fullscreen-btn { display: none; }                 /* já é tela cheia */
+  .modal-header { margin-bottom: 8px; min-height: 48px; }
+  .modal-header h2 { font-size: 1rem; }
+
+  /* Fechar: botão redondo de 44px com "✕" (no lugar da bolinha vermelha minúscula). */
+  .window-controls .mac-dot-yellow, .window-controls .mac-dot-green { display: none; }
+  .mac-dot-close { width: 44px; height: 44px; background: var(--linen); color: var(--ink); border: 1px solid var(--rule); }
+  .mac-dot-close::before { content: "✕"; font-size: 17px; font-weight: 600; }
+  .mac-dot-close::after { inset: 0; }
+
+  /* Campos */
+  .note-form { gap: 10px; flex: 1 0 auto; }
+  .field-row { flex-direction: row; gap: 10px; }
+  .field-row .field-title-date:first-child { flex: 1 1 auto; min-width: 0; }
+  .field-row .field-title-date:last-child { flex: 0 0 140px; }
+  #note-title { font-size: 1.25rem; }
+  .note-form textarea { padding: 12px 14px; }
+  .field-content { display: flex; flex-direction: column; flex: 1 0 auto; }
+  .field-content textarea { flex: 1 1 auto; min-height: 42dvh; resize: none; }
+
+  /* Modelos rápidos: uma fileira que rola para o lado (economiza altura). */
+  .modelos { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -16px; padding-right: 16px; }
+  .modelos::-webkit-scrollbar { display: none; }
+  .modelo { flex: none; min-height: 40px; }
+
+  /* Navegação de páginas: três botões na mesma fileira; Corretor embaixo. */
+  .page-nav { gap: 6px; padding: 6px; }
+  .page-nav .btn-page { flex: 1 1 calc(33% - 6px); padding: 8px 6px; font-size: .8rem; text-align: center; white-space: nowrap; }
+  .page-nav .btn-page-danger { flex-basis: calc(50% - 6px); }
+  .page-nav .btn-corretor { margin-left: 0; flex-basis: 100%; }
+
+  /* Barra de ações numa linha só: [Compartilhar] [Excluir] [Salvar ———]. */
+  .modal-actions { flex-wrap: nowrap; align-items: center;
+    margin: 6px calc(-16px - env(safe-area-inset-right, 0px)) 0 calc(-16px - env(safe-area-inset-left, 0px));
+    padding: 8px calc(16px + env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
+    gap: 8px; }
+  .editor-info, #print-note-btn { display: none !important; }
+  #note-save-btn { order: 3; flex: 1 1 auto; min-height: 50px; font-size: 1.05rem; border-radius: 14px; }
+  #share-note-btn, #delete-note-btn { order: 2; flex: none; padding: 0 14px; min-height: 50px; border-radius: 12px; white-space: nowrap; }
+
+  /* Painel do Paulus: altura "dinâmica" (a barra do Chrome não corta o campo de texto). */
+  .paulus-painel { height: min(86dvh, 640px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  body.kb-open .paulus-painel { padding-bottom: 0; }
+
+  /* Faixa de filtros: rola com o dedo e termina colada na borda. */
+  .filtros { margin-right: -14px; padding-right: 14px; -webkit-overflow-scrolling: touch; }
+
+  /* Toast acima do botão flutuante. */
+  .toast { bottom: calc(92px + env(safe-area-inset-bottom, 0px) + var(--kb-inset, 0px)); }
+  body.modal-open .toast { bottom: calc(84px + env(safe-area-inset-bottom, 0px) + var(--kb-inset, 0px)); }
+}
+
+/* Telas muito estreitas (≤ 360px): data embaixo do título. */
+@media (max-width: 360px) {
+  .field-row { flex-direction: column; }
+  .field-row .field-title-date:last-child { flex: 1 1 auto; }
+}
+
+/* Celular deitado: nota com altura curta — título e data lado a lado já existem;
+   o rodapé de ações vira uma linha só. */
+@media (max-width: 899px) and (orientation: landscape) and (max-height: 500px) {
+  .modal, .modal-backdrop.is-fullscreen .modal { padding-top: calc(4px + env(safe-area-inset-top, 0px)); }
+  .modal-header { min-height: 44px; margin-bottom: 4px; }
+  .mac-dot-close { width: 40px; height: 40px; }
+  .field-content textarea { min-height: 120px; }
+  .toolbar .btn-primary { min-height: 48px; }
+}
+
+/* Economia de bateria/dados: sem animação decorativa quando o Android pede. */
+@media (prefers-reduced-motion: reduce) {
+  .note-card-enter { animation: none !important; }
+}

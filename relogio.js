@@ -116,14 +116,18 @@
     no('circle', { 'class': 'ar-eixo', cx: 200, cy: 200, r: 5 }, svg);
     no('circle', { 'class': 'ar-eixo-centro', cx: 200, cy: 200, r: 2 }, svg);
 
-    var reduzir = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    // No celular o ponteiro dos segundos "salta" a cada segundo (1 atualização/s)
+    // em vez de deslizar a 60 quadros/s: o relógio fica sempre aberto na tela
+    // inicial e a animação contínua gasta bateria à toa.
+    var reduzir = !!(window.matchMedia && (window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      window.matchMedia('(pointer: coarse)').matches));
     var parado = false, raf = 0, timer = 0, segAtual = -1, p = null, primeiro = true, minutoRotulo = -1;
 
     function quadro() {
       raf = 0; timer = 0;
       if (parado || !host.isConnected) return;
       // Escondido (outra tela, aba em segundo plano): só confere de vez em quando.
-      if (document.hidden || !host.getClientRects().length) { timer = setTimeout(quadro, 400); return; }
+      if (document.hidden || !host.getClientRects().length) { timer = setTimeout(quadro, document.hidden ? 1500 : 400); return; }
       var agora = Date.now();
       var seg = Math.floor(agora / 1000);
       if (seg !== segAtual) {
@@ -149,7 +153,7 @@
       mSeg.setAttribute('transform', 'rotate(' + (s * 6).toFixed(2) + ' 200 200)');
       mMin.setAttribute('transform', 'rotate(' + (m * 6).toFixed(2) + ' 200 200)');
       mHora.setAttribute('transform', 'rotate(' + (h * 30).toFixed(2) + ' 200 200)');
-      if (reduzir) timer = setTimeout(quadro, 250);
+      if (reduzir) timer = setTimeout(quadro, 1000 - (Date.now() % 1000) + 8); // próximo segundo exato
       else raf = requestAnimationFrame(quadro);
     }
     quadro();

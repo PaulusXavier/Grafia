@@ -1,12 +1,12 @@
 {
   "name": "Grafia · Bloco de Notas de Paulo Xavier, CRP-20/09816",
   "short_name": "Grafia",
-  "description": "Grafia, seu bloco de notas pessoal com sincronização entre dispositivos",
+  "description": "Grafia, seu bloco de notas pessoal com sincronização entre dispositivos e uso offline",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#F7F5EE",
-  "theme_color": "#5C7A6B",
+  "background_color": "#F2F3EE",
+  "theme_color": "#2F4A3E",
   "orientation": "any",
   "lang": "pt-BR",
   "id": "./",
@@ -79,5 +79,13 @@
       "text": "text",
       "url": "url"
     }
+  },
+  "prefer_related_applications": false,
+  "dir": "ltr",
+  "launch_handler": {
+    "client_mode": [
+      "navigate-existing",
+      "auto"
+    ]
   }
 }
