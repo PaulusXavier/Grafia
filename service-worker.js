@@ -1,6 +1,6 @@
 // Aumente o número a cada nova publicação: é a mudança neste arquivo que faz
 // os aparelhos detectarem e aplicarem a atualização.
-const CACHE_NAME = 'grafia-shell-paulus0102';
+const CACHE_NAME = 'grafia-shell-a5ecf4feb4';
 
 const SHELL_FILES = [
   './',
